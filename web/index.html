@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayeeGuard — Confirmation-of-Payee invoices on Aevum</title>
+<meta name="description" content="Pay the right person, the exact amount, every time. Confirmation-of-payee tUSD8 invoices on Aevum testnet.">
+<script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
+<style>
+  :root{--bg:#0b0f1a;--card:#131a2c;--card2:#0f1626;--line:#24304d;--text:#eef2ff;--muted:#9aa7c7;--accent:#6ee7a8;--accent2:#7dd3fc;--danger:#fda4af;--warn:#fcd34d}
+  *{box-sizing:border-box} body{margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:radial-gradient(1000px 500px at 80% -10%,#1d2b52 0,var(--bg) 55%);color:var(--text)}
+  .wrap{max-width:1060px;margin:0 auto;padding:28px 20px 60px}
+  header{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+  .logo{font-size:26px;font-weight:800;letter-spacing:-.02em}.logo span{color:var(--accent)}
+  .tag{color:var(--muted);margin-top:4px;max-width:620px;line-height:1.5}
+  button{background:var(--accent);color:#06281a;border:0;border-radius:12px;padding:11px 18px;font-weight:700;cursor:pointer;font-size:15px}
+  button.secondary{background:transparent;color:var(--text);border:1px solid var(--line)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .pill{display:inline-block;padding:4px 10px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:13px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:26px}@media(max-width:820px){.grid{grid-template-columns:1fr}}
+  .card{background:linear-gradient(180deg,var(--card),var(--card2));border:1px solid var(--line);border-radius:18px;padding:22px}
+  .card h2{margin:0 0 6px;font-size:19px}.card p{color:var(--muted);line-height:1.55;margin:6px 0 14px}
+  label{display:block;font-size:13px;color:var(--muted);margin:12px 0 5px}
+  input{width:100%;background:#0a0f1e;border:1px solid var(--line);border-radius:10px;color:var(--text);padding:11px 12px;font-size:15px}
+  .row{display:flex;gap:10px}.row>*{flex:1}
+  .check{border-radius:14px;padding:16px;margin:14px 0;display:none;line-height:1.55}
+  .check.ok{display:block;background:rgba(110,231,168,.12);border:1px solid rgba(110,231,168,.5)}
+  .check.bad{display:block;background:rgba(253,164,175,.12);border:1px solid rgba(253,164,175,.55)}
+  .check b.big{font-size:20px}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;word-break:break-all}
+  .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:18px}@media(max-width:820px){.steps{grid-template-columns:1fr}}
+  .step{background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:14px;padding:16px;color:var(--muted);line-height:1.55}
+  .step b{color:var(--text)}
+  #log{white-space:pre-wrap;background:#070b16;border:1px solid var(--line);border-radius:14px;padding:16px;min-height:90px;color:#c7d2fe}
+  a{color:var(--accent2)} .small{font-size:13px;color:var(--muted)}
+  .amount{font-size:34px;font-weight:800;letter-spacing:-.02em}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <div class="logo">Payee<span>Guard</span></div>
+      <div class="tag">Confirmation-of-payee invoices for <b>tUSD8</b> on Aevum testnet. The payer confirms <b>who</b> they are paying before signing — and the contract enforces the <b>exact amount</b>, once, before expiry. Non-custodial: funds go straight to the merchant.</div>
+      <div style="margin-top:10px"><span class="pill">Aevum testnet · chain 44005</span> <span class="pill">tUSD8 · 6 decimals</span> <span class="pill">Exact-amount · single-use</span></div>
+    </div>
+    <div>
+      <button id="connect">Connect wallet</button>
+      <div class="small" id="account" style="margin-top:8px;text-align:right">Not connected</div>
+    </div>
+  </header>
+
+  <div class="steps">
+    <div class="step"><b>1 · Merchant claims a name</b><br><span class="mono">kopi-nusantara</span> is bound on-chain to the merchant address. Transfers are two-step, so a name can never be silently re-pointed.</div>
+    <div class="step"><b>2 · Merchant issues an invoice</b><br>Exact amount, expiry and memo. The invoice id mixes in a secret salt — unguessable, impossible to enumerate or grief.</div>
+    <div class="step"><b>3 · Payer confirms, then pays</b><br>The wallet shows the payee name and the contract re-checks it at payment time. Wrong name, wrong amount, expired or already paid: it reverts.</div>
+  </div>
+
+  <div class="card" style="margin-top:18px">
+    <h2>Contract</h2>
+    <p>PayeeGuard deployment on Aevum testnet. Paste an address to use a different deployment.</p>
+    <div class="row">
+      <input id="contract" placeholder="0x… PayeeGuard address">
+      <button class="secondary" id="saveContract" style="flex:0 0 auto">Use</button>
+    </div>
+    <div class="small" id="contractState" style="margin-top:8px"></div>
+  </div>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Merchant</h2>
+      <p>Claim your payee name, then issue invoices under it.</p>
+      <label>Payee name (3–32 characters)</label>
+      <input id="mName" value="kopi-nusantara">
+      <div style="margin-top:12px"><button id="register">Register name</button></div>
+      <label>Invoice amount (tUSD8)</label>
+      <input id="mAmount" type="number" min="0" step="0.01" value="25.00">
+      <div class="row">
+        <div><label>Valid for (hours)</label><input id="mHours" type="number" min="1" value="24"></div>
+        <div><label>Memo / reference</label><input id="mMemo" value="INV-001"></div>
+      </div>
+      <div style="margin-top:14px"><button id="create">Create invoice</button></div>
+      <label>Payment link to share</label>
+      <input id="shareLink" readonly placeholder="Your invoice link appears here">
+    </section>
+
+    <section class="card">
+      <h2>Payer</h2>
+      <p>Open a payment link, confirm the payee, pay the exact amount.</p>
+      <label>Invoice ID</label>
+      <input id="pInvoice" placeholder="0x…">
+      <label>Payee name shown to you</label>
+      <input id="pName" value="kopi-nusantara">
+      <div style="margin-top:12px"><button class="secondary" id="verify">Verify payee</button></div>
+      <div class="check" id="checkBox"></div>
+      <div id="payArea" style="display:none">
+        <div class="small">Exact amount due</div>
+        <div class="amount" id="due">—</div>
+        <div style="margin-top:10px"><button id="pay">Approve &amp; pay exact amount</button></div>
+      </div>
+      <div class="small" id="receipt" style="margin-top:12px"></div>
+    </section>
+  </div>
+
+  <h3 style="margin:26px 0 10px">Activity</h3>
+  <div id="log">Ready. Connect a wallet on Aevum testnet (chain 44005) to begin.</div>
+  <p class="small" style="margin-top:16px">Testnet only — tUSD8 has no monetary value. Built for the Aevum Builder Challenge #1. Explorer: <a href="https://explorer-test.qday.info" target="_blank" rel="noreferrer">explorer-test.qday.info</a></p>
+</div>
+
+<script>
+const CHAIN_ID = 44005, RPC = "https://rpc-test.qday.info";
+const TUSD8 = "0x456569838f1d43009A91ebA4263147Afd7233483";
+const EXPLORER = "https://explorer-test.qday.info";
+const ABI = [
+  "function registerPayee(string name) returns (bytes32)",
+  "function createInvoice(string name,uint256 amount,uint64 expiry,bytes32 memoHash,bytes32 salt) returns (bytes32)",
+  "function verifyPayee(string name,address expected) view returns (bool,address)",
+  "function getInvoice(bytes32 id) view returns (address merchant,bytes32 nameHash,uint256 amount,uint64 expiry,bytes32 memoHash,uint8 status,address payer)",
+  "function payInvoice(bytes32 id,string expectedName)",
+  "function hashName(string name) pure returns (bytes32)",
+  "event InvoiceCreated(bytes32 indexed invoiceId,address indexed merchant,bytes32 indexed nameHash,uint256 amount,uint64 expiry,bytes32 memoHash)",
+  "event InvoicePaid(bytes32 indexed invoiceId,address indexed payer,address indexed merchant,uint256 amount)"
+];
+const ERC20 = ["function approve(address,uint256) returns (bool)","function balanceOf(address) view returns (uint256)"];
+const $ = id => document.getElementById(id);
+const log = m => { $("log").textContent += "\n" + m; };
+let provider, signer, guard, currentInvoice;
+
+const params = new URLSearchParams(location.search);
+if (params.get("contract")) $("contract").value = params.get("contract");
+if (params.get("invoice")) $("pInvoice").value = params.get("invoice");
+if (params.get("name")) { $("pName").value = params.get("name"); $("mName").value = params.get("name"); }
+
+function contractAddress(){ return $("contract").value.trim(); }
+function refreshContractState(){
+  const a = contractAddress();
+  $("contractState").innerHTML = ethers.isAddress(a)
+    ? `Using <span class="mono">${a}</span> · <a target="_blank" rel="noreferrer" href="${EXPLORER}/address/${a}">view on explorer</a>`
+    : "No deployment set yet — deploy PayeeGuard, then paste its address here (or open this page with ?contract=0x…).";
+}
+$("saveContract").onclick = refreshContractState; refreshContractState();
+
+async function ensureChain(){
+  try { await window.ethereum.request({method:"wallet_switchEthereumChain",params:[{chainId:"0x"+CHAIN_ID.toString(16)}]}); }
+  catch(e){
+    if (e.code === 4902) await window.ethereum.request({method:"wallet_addEthereumChain",params:[{
+      chainId:"0x"+CHAIN_ID.toString(16), chainName:"QDay Aevum Testnet",
+      nativeCurrency:{name:"tQDAY",symbol:"tQDAY",decimals:18},
+      rpcUrls:[RPC], blockExplorerUrls:[EXPLORER]}]});
+    else throw e;
+  }
+}
+$("connect").onclick = async () => {
+  if (!window.ethereum) { log("No wallet found. Install MetaMask or another EIP-1193 wallet."); return; }
+  await ensureChain();
+  provider = new ethers.BrowserProvider(window.ethereum);
+  signer = await provider.getSigner();
+  const addr = await signer.getAddress();
+  $("account").textContent = addr.slice(0,6)+"…"+addr.slice(-4)+" · Aevum testnet";
+  log("Connected " + addr);
+  bindGuard();
+};
+function bindGuard(){
+  const a = contractAddress();
+  if (!signer || !ethers.isAddress(a)) return false;
+  guard = new ethers.Contract(a, ABI, signer);
+  return true;
+}
+function needGuard(){ if (!bindGuard()) { log("Connect your wallet and set the PayeeGuard contract address first."); return false; } return true; }
+
+$("register").onclick = async () => {
+  if (!needGuard()) return;
+  const name = $("mName").value.trim();
+  log(`Registering payee name "${name}"…`);
+  const tx = await guard.registerPayee(name, {type:0});
+  log("Tx sent: " + tx.hash);
+  await tx.wait();
+  log(`✓ "${name}" now pays your address. Explorer: ${EXPLORER}/tx/${tx.hash}`);
+};
+$("create").onclick = async () => {
+  if (!needGuard()) return;
+  const name = $("mName").value.trim();
+  const amount = ethers.parseUnits($("mAmount").value, 6);
+  const expiry = Math.floor(Date.now()/1000) + Number($("mHours").value)*3600;
+  const memoHash = ethers.keccak256(ethers.toUtf8Bytes($("mMemo").value));
+  const salt = ethers.hexlify(ethers.randomBytes(32));
+  log(`Creating invoice: ${$("mAmount").value} tUSD8 to "${name}"…`);
+  const tx = await guard.createInvoice(name, amount, expiry, memoHash, salt, {type:0});
+  const rc = await tx.wait();
+  let id = null;
+  for (const l of rc.logs) { try { const p = guard.interface.parseLog(l); if (p && p.name==="InvoiceCreated") id = p.args.invoiceId; } catch(_){} }
+  log("✓ Invoice created: " + id);
+  const link = `${location.origin}${location.pathname}?contract=${contractAddress()}&invoice=${id}&name=${encodeURIComponent(name)}`;
+  $("shareLink").value = link;
+  $("pInvoice").value = id; $("pName").value = name;
+};
+$("verify").onclick = async () => {
+  const a = contractAddress();
+  if (!ethers.isAddress(a)) { log("Set the PayeeGuard contract address first."); return; }
+  const read = new ethers.Contract(a, ABI, new ethers.JsonRpcProvider(RPC));
+  const id = $("pInvoice").value.trim(), name = $("pName").value.trim();
+  const inv = await read.getInvoice(id);
+  currentInvoice = inv;
+  const [matches, actual] = await read.verifyPayee(name, inv.merchant);
+  const nameOk = (await read.hashName(name)) === inv.nameHash;
+  const box = $("checkBox");
+  const status = ["None","Open","Paid","Cancelled"][Number(inv.status)];
+  if (matches && nameOk && status === "Open") {
+    box.className = "check ok";
+    box.innerHTML = `<b class="big">✓ Payee confirmed</b><br>You are paying <b>${name}</b><br><span class="mono">${actual}</span><br>Invoice status: ${status} · expires ${new Date(Number(inv.expiry)*1000).toLocaleString()}`;
+    $("due").textContent = ethers.formatUnits(inv.amount, 6) + " tUSD8";
+    $("payArea").style.display = "block";
+  } else {
+    box.className = "check bad";
+    box.innerHTML = `<b class="big">✕ Do not pay</b><br>` +
+      (!nameOk ? `The name "${name}" is not the name on this invoice.<br>` : "") +
+      (!matches ? `"${name}" currently pays <span class="mono">${actual}</span>, not the invoice merchant <span class="mono">${inv.merchant}</span>.<br>` : "") +
+      (status !== "Open" ? `Invoice status is ${status}.` : "");
+    $("payArea").style.display = "none";
+  }
+};
+$("pay").onclick = async () => {
+  if (!needGuard() || !currentInvoice) return;
+  const token = new ethers.Contract(TUSD8, ERC20, signer);
+  log("Approving exact amount " + ethers.formatUnits(currentInvoice.amount,6) + " tUSD8…");
+  await (await token.approve(contractAddress(), currentInvoice.amount, {type:0})).wait();
+  log("Paying invoice…");
+  const tx = await guard.payInvoice($("pInvoice").value.trim(), $("pName").value.trim(), {type:0});
+  await tx.wait();
+  $("receipt").innerHTML = `✓ Paid. Receipt: <a target="_blank" rel="noreferrer" href="${EXPLORER}/tx/${tx.hash}">${tx.hash}</a>`;
+  log("✓ Paid. Receipt tx: " + tx.hash);
+};
+</script>
+</body>
+</html>
