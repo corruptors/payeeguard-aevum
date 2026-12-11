@@ -110,6 +110,7 @@
 <script>
 const CHAIN_ID = 44005, RPC = "https://rpc-test.qday.info";
 const TUSD8 = "0x456569838f1d43009A91ebA4263147Afd7233483";
+const DEFAULT_CONTRACT = "0xf9bfc72a64c6e4ed529edb300568d80e5d35e1cf";
 const EXPLORER = "https://explorer-test.qday.info";
 const ABI = [
   "function registerPayee(string name) returns (bytes32)",
@@ -127,7 +128,7 @@ const log = m => { $("log").textContent += "\n" + m; };
 let provider, signer, guard, currentInvoice;
 
 const params = new URLSearchParams(location.search);
-if (params.get("contract")) $("contract").value = params.get("contract");
+$("contract").value = params.get("contract") || DEFAULT_CONTRACT;
 if (params.get("invoice")) $("pInvoice").value = params.get("invoice");
 if (params.get("name")) { $("pName").value = params.get("name"); $("mName").value = params.get("name"); }
 
